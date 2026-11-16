@@ -154,10 +154,15 @@ module ConceptQL
           .with(joined_name, joined_ds)
       end
 
-      # The timed query can pass along several records of one person
-      # (bead conceptql-vsqm). First and Last are never timed.
+      # The timed query can pass along several results of one person (bead
+      # conceptql-vsqm), but only when the upstream gives several. With one
+      # upstream result per person, the timed query returns at most that one
+      # (bead conceptql-484e). First and Last are never timed.
       def events_per_patient
-        timed? ? :multiple : super
+        return super unless timed?
+
+        upstream = upstreams.first
+        upstream ? upstream.events_per_patient : :multiple
       end
 
       def grouped?

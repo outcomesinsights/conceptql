@@ -4,6 +4,14 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Fixed
+
+- `Query#events_per_patient` for `occurrence` with `at_least` or `within` is the value of
+  its upstream. Before, it was always `:multiple`. When the upstream gives one result per
+  person, such as `first`, the operator can pass along at most that one result, so the value
+  is now `:single`. On the DuckDB fixture, `occurrence` 1 with `within` 60d over `first` of
+  ICD-9 412 gave 37 persons one row each.
+
 ## [0.9.0] - 2026-11-13
 
 ### Added
