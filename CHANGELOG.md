@@ -11,6 +11,12 @@ All notable changes to this project will be documented in this file.
   person, such as `first`, the operator can pass along at most that one result, so the value
   is now `:single`. On the DuckDB fixture, `occurrence` 1 with `within` 60d over `first` of
   ICD-9 412 gave 37 persons one row each.
+- The spec section "Windows" lists every window option that Jigsaw's export engine passes,
+  explains the `E` and `S` prefixes of `adjust_window_start` and `adjust_window_end`, and
+  says how the two forms of window options in `scope_opts` combine with a `window` in the
+  statement. The statement
+  parts, the information periods and the care settings sections no longer overstate what
+  the code does.
 
 ## [0.9.0] - 2026-11-13
 

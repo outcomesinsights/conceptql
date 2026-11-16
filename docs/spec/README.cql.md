@@ -72,8 +72,8 @@ ConceptQL is a domain-specific, declarative language. It represents search crite
 
 A statement is an algorithm written in ConceptQL. It is commonly stored as JSON. Each array of a statement has these parts:
 
-- The first element is an operator. An operator is a function that is applied to the dataset or to results. Only a selection operator reads the dataset. Every other operator works on its upstream results.
-- The arguments follow the operator. An argument is an unnamed, positional input. It is a code, such as `412`, or an upstream statement. Many operators take a variable number of arguments.
+- The first element is an operator. An operator is a function that is applied to the dataset or to results. Only a selection operator makes results from the rows of the dataset. Every other operator works on its upstream results. Some of them also read the vocabulary tables of the dataset, such as [`provenance`](#provenance-operator).
+- The arguments follow the operator. An argument is an unnamed, positional input. It is a code, such as `412`, an upstream statement, or another value, such as the position that [`occurrence`](#nth-occurrence-operator) takes. Many operators take a variable number of arguments.
 - An optional hash at the end holds the options. An option is a named input. Every operator takes the option `label` (see [`label`](#label-option-and-its-features)).
 
 The reference section of each operator lists its upstream statements under "Upstream" and its other arguments under "Arguments". Codes are strings, so quote them in YAML. Operator names are not case-sensitive.
@@ -298,7 +298,7 @@ Person operators select rows from the `patients` table, which holds the patient 
 
 An information period is a span of time in which the dataset has a given kind of information about a person. The main kinds are periods of eligibility and periods of enrollment.
 
-A person can have several information periods of different types, and the periods can overlap. For example, a person can be enrolled in Medicare Part B for one span and in Part D for a different span. Without Part D enrollment, the dataset gives little insight into the prescription drugs of the person. So the type of a period tells which kinds of information exist for that span. In the example above, each person has several periods that overlap.
+A person can have several information periods of different types, and the periods can overlap. For example, a person can be enrolled in Medicare Part B for one span and in Part D for a different span. Without Part D enrollment, the dataset gives little insight into the prescription drugs of the person. So the type of a period tells which kinds of information exist for that span. In the example above, person 1 has four periods with the same dates. In our test dataset, these are four types of period: Medicare Part A, Part B and Part D, and an HMO. The results do not show the type of a period.
 
 The CDM of OMOP has a similar table, [`observation_period`](https://ohdsi.github.io/CommonDataModel/cdm54.html#observation_period). The CDM describes it so: "This table contains records which define spans of time during which two conditions are expected to hold: (i) Clinical Events that happened to the Person are recorded in the Event tables, and (ii) absence of records indicate such Events did not occur during this span of time."
 
@@ -605,7 +605,7 @@ Authors often describe "inpatient records" or "outpatient visits". In ConceptQL 
 
 Outpatient visits have the same problems.
 
-ConceptQL does not decide these cases. The dataset declares what counts as inpatient and what counts as outpatient, through a mapping. The GDM stores the concrete facts of the dataset, such as the file that a row came from and the place of service. The mapping, not the ETL, decides which of these rows are inpatient. So the setting is a decision of the analysis. A different analysis can use a different mapping, with no new ETL.
+ConceptQL does not decide these cases. The dataset declares what counts as inpatient and what counts as outpatient, through a mapping. The GDM stores the concrete facts of the dataset, such as the file that a row came from and the place of service. The mapping, not the ETL, decides which of these rows are inpatient. So the setting is a decision of the analysis. A different analysis can use a different mapping, with no new ETL. To do so, it changes the hierarchy in the vocabulary tables, or it uses other vocabulary tables. The rows of the data do not change. ConceptQL's mapping uses only the provenance of a row. To select by the place of service, use [`place_of_service_filter`](#place-of-service-filter-operator).
 
 The mapping is the hierarchy of the file and code provenance concepts in the vocabulary tables of the dataset. For example, our test dataset maps its inpatient claims file to `inpatient` and its outpatient claims file to `outpatient`. [`one_in_two_out`](#one-in-two-out-operator) uses the keywords `inpatient`, `outpatient` and `carrier_claim`. As plain keywords, they match either kind of provenance. In our test dataset, only the file provenance matches them, because no code provenance of the dataset is a descendant of these keywords. The [utilization operators](#utilization-operators), such as `hospitalization`, use only the file provenance.
 
@@ -703,7 +703,7 @@ A label must be a string.
 
 ## Windows
 
-A window is a span of time. A calling program can apply windows to a statement, usually one span of dates for each person. ConceptQL then ignores the rows of the dataset outside the windows, as though those rows do not exist.
+A window is a span of time. A calling program can apply windows to a statement, usually one span of dates for each person. ConceptQL then ignores the rows of the dataset outside the windows, as though those rows do not exist. The option `scope_by` says which dates of a row must be inside a window. Some operators ignore the dates of a window (see the list below).
 
 An algorithm never contains a window, and no algorithm should assume that a window exists. Windows sit outside the algorithm. So any algorithm can later run inside a window with no change to the algorithm. A calling program, such as Jigsaw's export engine, applies the windows of a study to the algorithms that it runs. Then the results stay inside the spans of time of the study.
 
@@ -720,13 +720,18 @@ These are the window options:
 - `window_table`: a table of windows, with the columns `person_id`, `start_date` and `end_date`. Each row is one window of one person. The value is the name of a database table or a ConceptQL statement.
 - `start_date` and `end_date`: one date range that is the window of every person. Give both options or neither. One of them without the other makes the statement invalid, and the error names the missing option.
 - `scope_by`: which dates of a result must be inside the window. With `start_date`, the default, the start_date of the result must be in the window. With `end_date`, the end_date of the result must be in the window. With `date_range`, both dates of the result must be in the window. Any other value makes the statement invalid, and the error names the value.
-- `adjust_window_start` and `adjust_window_end`: date adjustments, as [`time_window`](#time-window-operator) takes them. They move the start and the end of each window of the window table. They do not change a date range.
+- `adjust_window_start` and `adjust_window_end`: date adjustments, as [`time_window`](#time-window-operator) takes them. They move the start and the end of each window of the window table. They do not change a date range. An adjustment counts from the date that it moves. The prefix `E` makes it count from the end date of the window, and the prefix `S` from the start date. For example, `adjust_window_start` with the value `E-365d` makes each window start 365 days before its end date.
 - `precalculated_window_id`: the window table has its own `window_id` column, and ConceptQL uses it. Without this option, ConceptQL numbers the windows itself.
 - `person_ids`: a list of person IDs. ConceptQL keeps only the results of these persons.
 
-Jigsaw's export engine uses `window_table` and `scope_by`. A calling program can give several options, such as a window table and a list of person IDs. Then a result must pass each of them.
+Jigsaw's export engine uses `window_table`, `scope_by`, `adjust_window_start`, `adjust_window_end` and `precalculated_window_id`. A calling program can give several options, such as a window table and a list of person IDs. Then a result must pass each of them.
 
-If a window is inside another window, only the options of the inner window apply, and ConceptQL ignores the options of the outer window. A diagram shows the options of the inner window, and only those options can make the statement invalid.
+A calling program can also give the window options outside the statement. In Ruby, it passes them in `scope_opts` to `ConceptQL::Database.new` or to `query`, in one of two forms:
+
+- Under the key `window_opts` of `scope_opts`. These options are the same as the options of an outer `window`. So if the statement has its own `window`, its options replace all of these options. Jigsaw's export engine uses this form.
+- At the top level of `scope_opts`. ConceptQL merges these options with the window options. If both give a value for one option, the value of the window options is used.
+
+If a `window` is inside another `window`, only the options of the inner window apply, and ConceptQL ignores the options of the outer window. A diagram shows the options of the inner window, and only those options can make the statement invalid.
 
 The windows change a statement in these ways:
 
