@@ -44,7 +44,8 @@ end
 # With at_least or within, occurrence's timed query can pass along several
 # records of one person: in test/results/gdm/occurrence, person 82 has 41
 # rows in results_4_icd9_within_60d.json. So only the plain query gives one
-# event per patient (bead conceptql-vsqm). t_shank writes this value into
+# event per patient (bead conceptql-vsqm), unless the upstream gives one
+# result per person (bead conceptql-484e). t_shank writes this value into
 # each export. No live database: the mock never answers a query.
 describe "occurrence events_per_patient" do
   let(:cdb) { ConceptQL::Database.new(Sequel.mock(host: :postgres), data_model: :gdm_wide) }
@@ -72,6 +73,23 @@ describe "occurrence events_per_patient" do
     it "is single with #{desc}" do
       _(events_per_patient([ "occurrence", 2, %w[icd9 412], opts ])).must_equal :single
     end
+  end
+
+  # With one upstream result per person, the timed query has one input row
+  # for each person, so it returns at most one (bead conceptql-484e).
+  {
+    "at_least" => { at_least: "30d" },
+    "within" => { within: "60d" },
+    "within and group_by_date" => { within: "60d", group_by_date: true }
+  }.each do |desc, opts|
+    it "is single with #{desc} when the upstream is single" do
+      _(events_per_patient([ "occurrence", 1, [ "first", %w[icd9 412] ], opts ])).must_equal :single
+    end
+  end
+
+  it "is multiple with within when the upstream is a union of single streams" do
+    upstream = [ "union", [ "first", %w[icd9 412] ], [ "first", %w[icd9 250.00] ] ]
+    _(events_per_patient([ "occurrence", 1, upstream, { within: "60d" } ])).must_equal :multiple
   end
 
   %w[first last].each do |name|
