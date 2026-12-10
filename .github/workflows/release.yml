@@ -1,4 +1,5 @@
-# Publishes conceptql to rubygems.org when a v* tag is pushed.
+# Publishes conceptql to rubygems.org when a v* tag is pushed, then creates the
+# GitHub Release for the tag, with the CHANGELOG.md section as its notes.
 #
 # To cut a release (the procedure is in CLAUDE.md, "Releasing"): bump VERSION in
 # lib/conceptql/version.rb, update Gemfile.lock and CHANGELOG.md, land that
@@ -210,3 +211,41 @@ jobs:
           done
           echo "::error::rubygems.org still does not list $VERSION"
           exit 1
+
+  # Creates the GitHub Release for the tag, after rubygems.org serves the
+  # version. Its own job, so the job that holds id-token: write never gets
+  # contents: write.
+  github-release:
+    needs: [verify, publish]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      VERSION: ${{ needs.verify.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # The notes are the "## [VERSION]" section of CHANGELOG.md, up to the
+      # next "## [" heading. A missing or empty section fails the job.
+      - name: Extract the release notes from CHANGELOG.md
+        run: |
+          set -euo pipefail
+          awk -v head="## [$VERSION]" '
+            index($0, "## [") == 1 { if (found) exit; if (index($0, head) == 1) { found = 1; next } }
+            found { print }
+          ' CHANGELOG.md > "$RUNNER_TEMP/notes.md"
+          if ! grep -q '[^[:space:]]' "$RUNNER_TEMP/notes.md"; then
+            echo "::error::CHANGELOG.md has no non-empty section for $VERSION"
+            exit 1
+          fi
+          cat "$RUNNER_TEMP/notes.md"
+      # --verify-tag refuses to create a tag; the release attaches to the
+      # pushed one. A release that already exists fails the job.
+      - name: Create the GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          gh release create "$TAG" --verify-tag --title "$TAG" \
+            --notes-file "$RUNNER_TEMP/notes.md"
