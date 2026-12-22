@@ -25,11 +25,13 @@ J() { just --justfile "./$jf" --working-directory . "$@"; }
 refs=""
 [ -t 0 ] || refs="$(cat)"
 shas=""
+# Inside $( ), each case pattern has a leading paren: macOS /bin/sh is bash 3.2, which ends the
+# substitution at an unpaired one and refused every push (gator-5m1.7).
 for c in $(printf '%s\n' "$refs" | while read -r _lref lsha rref _rsha; do
-  case "$lsha" in *[!0]*) ;; *) continue ;; esac # all zeros: a deletion, nothing to test
+  case "$lsha" in (*[!0]*) ;; (*) continue ;; esac                   # all zeros: a deletion, nothing to test
   commit="$(git rev-parse --verify -q "$lsha^{commit}")" || continue # a tag on a tree or blob
   case "$rref" in
-  refs/tags/*)
+  (refs/tags/*)
     # A tag is tested only if CI will test it: GitHub runs the workflow files of the tagged
     # commit, so when none of them triggers on tags, nothing checks this commit for the tag.
     # Testing it anyway made an old release tag unpushable once its tests rotted (seeds,
